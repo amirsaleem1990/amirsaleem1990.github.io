@@ -11,6 +11,7 @@
 
   // Optional company profile links only (not bullet copy).
   var COMPANY_LINKS = {
+    Andela: "https://www.linkedin.com/company/andela/",
     Turing: "https://www.linkedin.com/company/turingcom/",
     Medusa: "https://www.linkedin.com/company/medusadistribution/",
     LoveForData: "https://www.linkedin.com/company/lovefordata"
@@ -26,7 +27,12 @@
     ["Bitbucket", "BITBUCKET"],
     ["GraphQL", "GRAPHQL"],
     ["Monday.com", "MONDAY.COM"],
+    ["Azure Data Factory", "AZURE DATA FACTORY"],
+    ["Azure Data Lake Storage", "ADLS"],
+    ["Azure Databricks", "AZURE DATABRICKS"],
+    ["Azure Synapse", "AZURE SYNAPSE"],
     ["Azure Functions", "AZURE FUNCTIONS"],
+    ["large language models", "LLM"],
     ["scikit-learn", "SCIKIT-LEARN"],
     ["PyTorch", "PYTORCH"],
     ["TensorFlow", "TENSORFLOW"],
@@ -68,7 +74,7 @@
   ];
 
   var ACTION_START =
-    /^(Managed|Integrated|Deployed|Implemented|Designed|Performed|Built|Developed|Applied|Shipped|Automated|Collected|Enhanced|Evaluated|Improved|Ran|Created|Led|Owned|Engineered|Contributed|Delivered|Reviewed|Analyzed|Identified|Configured|Maintained|Orchestrated|Migrated|Optimized|Reduced|Increased|Supported|Established)\b/;
+    /^(Managed|Integrated|Deployed|Implemented|Designed|Performed|Built|Developed|Applied|Shipped|Automated|Collected|Enhanced|Evaluated|Improved|Ran|Released|Flagged|Profiled|Audited|Created|Led|Owned|Engineered|Contributed|Delivered|Reviewed|Analyzed|Identified|Configured|Maintained|Orchestrated|Migrated|Optimized|Reduced|Increased|Supported|Established)\b/;
   var TITLED_START = /^[A-Z][^:]{2,90}?\s*:\s+\S/;
   var JOB_LINE =
     /^(.+ @ \S+(?:\s+\([^)]+\))?)\s+(.+?\|\s*[A-Za-z]+\s+\d{4}\s*-\s*[A-Za-z]+\s+\d{4})\s*$/;
@@ -203,7 +209,7 @@
   }
 
   function parseWorkHistory(fullText) {
-    var match = fullText.match(/WORK HISTORY([\s\S]*?)CERTIFICATIONS/);
+    var match = fullText.match(/WORK HISTORY([\s\S]*?)(?:COURSES\s*&\s*LANGUAGES|COURSES|CERTIFICATIONS)/);
     if (!match) return [];
 
     var lines = match[1]
