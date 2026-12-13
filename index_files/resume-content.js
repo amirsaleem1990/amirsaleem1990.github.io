@@ -1,5 +1,5 @@
 /**
- * Fill Experience + Projects from WORK HISTORY in the resume PDF.
+ * Fill Skills, Experience, and Projects from the resume PDF.
  * Update AmirSaleem_DataScience_Resume.pdf — the page picks up new wording on reload.
  */
 (function () {
@@ -443,7 +443,7 @@
     });
   }
 
-  async function extractPdfText(pdfjsLib, url) {
+  async function extractPdf(pdfjsLib, url) {
     var response = await fetch(url, { cache: "no-cache" });
     if (!response.ok) {
       throw new Error("Failed to fetch resume PDF (" + response.status + ")");
@@ -451,6 +451,7 @@
     var data = new Uint8Array(await response.arrayBuffer());
     var pdf = await pdfjsLib.getDocument({ data: data }).promise;
     var parts = [];
+    var items = [];
     for (var pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       var page = await pdf.getPage(pageNum);
       var content = await page.getTextContent();
@@ -458,6 +459,7 @@
       var pageText = [];
       content.items.forEach(function (item) {
         var y = item.transform ? item.transform[5] : null;
+        var x = item.transform ? item.transform[4] : 0;
         if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) {
           pageText.push("\n");
         } else if (
@@ -469,13 +471,160 @@
         }
         pageText.push(item.str);
         lastY = y;
+        if (item.str && item.str.trim()) {
+          items.push({
+            str: item.str,
+            x: x,
+            y: y,
+            end: x + (item.width || 0),
+            page: pageNum
+          });
+        }
       });
       parts.push(pageText.join(""));
     }
-    return parts.join("\n");
+    return { text: parts.join("\n"), items: items };
   }
 
-  function showError(experienceEl, projectsEl) {
+  function isSkillHeading(str) {
+    var s = String(str).trim();
+    return /:\s*$/.test(s) && s.indexOf("•") === -1 && s.length < 80;
+  }
+
+  function parseTechnicalSkills(items) {
+    var skillMark = null;
+    var workMark = null;
+    items.forEach(function (it) {
+      var s = it.str.trim();
+      if (!skillMark && s === "TECHNICAL SKILLS") skillMark = it;
+      if (!workMark && s === "WORK HISTORY") workMark = it;
+    });
+    if (!skillMark || !workMark) return [];
+
+    var band = items.filter(function (it) {
+      if (it.page < skillMark.page || it.page > workMark.page) return false;
+      if (it.page === skillMark.page && it.y >= skillMark.y - 4) return false;
+      if (it.page === workMark.page && it.y <= workMark.y + 4) return false;
+      return true;
+    });
+
+    var headers = band.filter(function (it) {
+      return isSkillHeading(it.str);
+    });
+    if (!headers.length) return [];
+
+    var headerXs = headers
+      .map(function (h) {
+        return h.x;
+      })
+      .sort(function (a, b) {
+        return a - b;
+      });
+    var splitX = Infinity;
+    if (headerXs[headerXs.length - 1] - headerXs[0] > 40) {
+      splitX = (headerXs[0] + headerXs[headerXs.length - 1]) / 2;
+    }
+
+    function columnOf(it) {
+      return it.x < splitX ? 0 : 1;
+    }
+
+    var columnMaxEnd = [0, 0];
+    band.forEach(function (it) {
+      if (isSkillHeading(it.str)) return;
+      var col = columnOf(it);
+      if (it.end > columnMaxEnd[col]) columnMaxEnd[col] = it.end;
+    });
+
+    var groups = headers.map(function (h) {
+      return { header: h, parts: [] };
+    });
+
+    band.forEach(function (it) {
+      if (isSkillHeading(it.str)) return;
+      var col = columnOf(it);
+      var owner = null;
+      groups.forEach(function (g) {
+        if (columnOf(g.header) !== col) return;
+        if (g.header.y <= it.y) return;
+        if (!owner || g.header.y < owner.header.y) owner = g;
+      });
+      if (owner) owner.parts.push(it);
+    });
+
+    return groups
+      .map(function (g) {
+        var lines = g.parts.slice().sort(function (a, b) {
+          return b.y - a.y;
+        });
+        var body = "";
+        var colMax = columnMaxEnd[columnOf(g.header)];
+        lines.forEach(function (it, idx) {
+          var piece = it.str.trim();
+          if (!body) {
+            body = piece;
+            return;
+          }
+          var prev = lines[idx - 1];
+          var prevEndsList = /•\s*$/.test(body);
+          var nextStartsList = /^•/.test(piece);
+          var prevHitMargin = colMax - prev.end <= 24;
+          if (prevEndsList || nextStartsList || prevHitMargin) {
+            body += " " + piece;
+          } else {
+            body += " • " + piece;
+          }
+        });
+        var skills = body
+          .split("•")
+          .map(function (s) {
+            return cleanText(s);
+          })
+          .filter(Boolean);
+        return {
+          name: cleanText(g.header.str.replace(/:\s*$/, "")),
+          skills: skills,
+          y: g.header.y,
+          x: g.header.x
+        };
+      })
+      .filter(function (cat) {
+        return cat.name && cat.skills.length;
+      })
+      .sort(function (a, b) {
+        if (Math.abs(a.y - b.y) > 4) return b.y - a.y;
+        return a.x - b.x;
+      });
+  }
+
+  function renderSkills(categories, container) {
+    if (!categories.length) {
+      container.innerHTML =
+        '<p class="text-center">No skills found in resume. <a href="' +
+        escapeHtml(RESUME_URL) +
+        '" target="_blank" rel="noopener noreferrer">Open resume PDF</a>.</p>';
+      return;
+    }
+    container.innerHTML = categories
+      .map(function (cat) {
+        return (
+          '<article class="skill-category-card">' +
+          "<h3>" +
+          escapeHtml(cat.name) +
+          "</h3>" +
+          '<div class="skill-tags">' +
+          cat.skills
+            .map(function (skill) {
+              return '<span class="skill-tag">' + escapeHtml(skill) + "</span>";
+            })
+            .join("") +
+          "</div></article>"
+        );
+      })
+      .join("");
+  }
+
+  function showError(experienceEl, projectsEl, skillsEl) {
     var msg =
       'Could not load content from the resume PDF. <a href="' +
       escapeHtml(RESUME_URL) +
@@ -484,14 +633,17 @@
     if (projectsEl) {
       projectsEl.innerHTML = '<div class="col-12"><p class="text-center">' + msg + "</p></div>";
     }
+    if (skillsEl) skillsEl.innerHTML = "<p class=\"text-center\">" + msg + "</p>";
   }
 
   async function init() {
     var experienceEl = document.getElementById("experience-from-resume");
     var projectsEl = document.getElementById("projects-from-resume");
-    if (!experienceEl && !projectsEl) return;
+    var skillsEl = document.getElementById("skills-from-resume");
+    if (!experienceEl && !projectsEl && !skillsEl) return;
 
     setLoading(experienceEl, "Loading experience from resume…");
+    setLoading(skillsEl, "Loading skills from resume…");
     if (projectsEl) {
       projectsEl.innerHTML =
         '<div class="col-12"><p class="text-center projects-loading-status">Loading projects from resume…</p></div>';
@@ -499,8 +651,10 @@
 
     try {
       var pdfjsLib = await loadPdfJs();
-      var text = await extractPdfText(pdfjsLib, resumeAbsoluteUrl());
-      var jobs = parseWorkHistory(text);
+      var extracted = await extractPdf(pdfjsLib, resumeAbsoluteUrl());
+      var categories = parseTechnicalSkills(extracted.items);
+      var jobs = parseWorkHistory(extracted.text);
+      if (skillsEl) renderSkills(categories, skillsEl);
       if (!jobs.length) {
         throw new Error("Parsed 0 jobs from resume WORK HISTORY");
       }
@@ -508,7 +662,9 @@
       if (projectsEl) renderProjects(jobsToProjects(jobs), projectsEl);
     } catch (err) {
       console.error("Resume content load failed:", err);
-      showError(experienceEl, projectsEl);
+      var skillsAlreadyRendered =
+        skillsEl && skillsEl.querySelector(".skill-category-card");
+      showError(experienceEl, projectsEl, skillsAlreadyRendered ? null : skillsEl);
     }
   }
 
